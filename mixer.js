@@ -8,6 +8,22 @@ const MAX_WINDOWS = 9;
 const DEFAULT_WINDOWS = 6;
 const VIDEO_URL = "https://www.youtube.com/results?search_query=black+metal";
 
+// msg — IPC-канал в player-preload.js, type — имя эффекта на той стороне
+const FX_LEFT = [
+  { msg: "effect", type: "gray", label: "BW", title: "Чёрно-белое" },
+  { msg: "effect", type: "mirror", label: "⇄", title: "Зеркало" },
+];
+const FX_RIGHT = [
+  { msg: "effect", type: "invert", label: "INV", title: "Инверсия", on: true },
+  { msg: "effect", type: "sepia", label: "SEP", title: "Сепия" },
+];
+const AUDIO_FX = [
+  { msg: "afx", type: "echo", label: "ECHO", title: "Эхо" },
+  { msg: "afx", type: "reverb", label: "REV", title: "Реверберация" },
+  { msg: "afx", type: "bass", label: "BASS", title: "Бас-буст" },
+  { msg: "afx", type: "dist", label: "DIST", title: "Дисторшн" },
+];
+
 function applyFill(el) {
   const min = parseFloat(el.min);
   const max = parseFloat(el.max);
@@ -20,7 +36,7 @@ function formatSpeed(v) {
 }
 
 function setPlayState(ch) {
-  ch.playBtn.textContent = ch.playing ? "\u23F8" : "\u25B6";
+  ch.playBtn.textContent = ch.playing ? "⏸" : "▶";
   ch.playBtn.classList.toggle("on", ch.playing);
 }
 
@@ -31,7 +47,7 @@ function setupMarquee(el, text) {
   el.classList.add("mq");
   const inner = document.createElement("span");
   inner.className = "mq-inner";
-  const gap = "\u00A0\u00A0\u00A0\u00A0";
+  const gap = "    ";
   inner.textContent = text + gap + text + gap;
   inner.style.setProperty("--dur", Math.max(5, text.length * 0.14) + "s");
   el.textContent = "";
@@ -46,109 +62,74 @@ function createWebview() {
   return wv;
 }
 
+function createEl(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function createFader({ kind, min, max, value, format }) {
+  const input = createEl("input", "fader " + kind);
+  input.type = "range";
+  input.min = min;
+  input.max = max;
+  input.value = value;
+
+  const label = createEl("div", "val", format(input.value));
+  const group = createEl("div", "fadergroup");
+  group.append(input, label);
+  applyFill(input);
+
+  return { input, label, group, format };
+}
+
+function createToggle(className, def) {
+  const btn = createEl("button", className, def.label);
+  btn.title = def.title;
+  if (def.on) btn.classList.add("on");
+  return { btn, msg: def.msg, type: def.type };
+}
+
 function createChannel(wv, index) {
-  const strip = document.createElement("div");
-  strip.className = "strip";
+  const strip = createEl("div", "strip");
+  const name = createEl("div", "name", "YT " + (index + 1));
 
-  const name = document.createElement("div");
-  name.className = "name";
-  name.textContent = "YT " + (index + 1);
+  const vol = createFader({
+    kind: "vol",
+    min: 0,
+    max: 100,
+    value: 100,
+    format: (v) => "VOL " + v + "%",
+  });
+  const spd = createFader({
+    kind: "spd",
+    min: 25,
+    max: 200,
+    value: 25,
+    format: (v) => "SPD " + formatSpeed(v / 100),
+  });
 
-  const volFader = document.createElement("input");
-  volFader.type = "range";
-  volFader.min = "0";
-  volFader.max = "100";
-  volFader.value = "100";
-  volFader.className = "fader vol";
+  const fxLeft = FX_LEFT.map((def) => createToggle("fxbtn", def));
+  const fxRight = FX_RIGHT.map((def) => createToggle("fxbtn", def));
+  const audioFx = AUDIO_FX.map((def) => createToggle("afxbtn", def));
+  const toggles = [...fxLeft, ...fxRight, ...audioFx];
 
-  const vLabel = document.createElement("div");
-  vLabel.className = "val";
-  vLabel.textContent = "VOL 100%";
+  const fxL = createEl("div", "fx");
+  fxL.append(...fxLeft.map((t) => t.btn));
+  const fxR = createEl("div", "fx");
+  fxR.append(...fxRight.map((t) => t.btn));
+  const faders = createEl("div", "faders");
+  faders.append(fxL, vol.group, spd.group, fxR);
+  const afxRow = createEl("div", "afx");
+  afxRow.append(...audioFx.map((t) => t.btn));
 
-  const volGroup = document.createElement("div");
-  volGroup.className = "fadergroup";
-  volGroup.append(volFader, vLabel);
-
-  const speedFader = document.createElement("input");
-  speedFader.type = "range";
-  speedFader.min = "25";
-  speedFader.max = "200";
-  speedFader.value = "25";
-  speedFader.className = "fader spd";
-
-  const sLabel = document.createElement("div");
-  sLabel.className = "val";
-  sLabel.textContent = "SPD 0.25x";
-
-  const spdGroup = document.createElement("div");
-  spdGroup.className = "fadergroup";
-  spdGroup.append(speedFader, sLabel);
-
-  const fxL = document.createElement("div");
-  fxL.className = "fx";
-  const bwBtn = document.createElement("button");
-  bwBtn.className = "fxbtn";
-  bwBtn.textContent = "BW";
-  bwBtn.title = "Чёрно-белое";
-  const mirrorBtn = document.createElement("button");
-  mirrorBtn.className = "fxbtn";
-  mirrorBtn.textContent = "\u21C4";
-  mirrorBtn.title = "Зеркало";
-  fxL.append(bwBtn, mirrorBtn);
-
-  const fxR = document.createElement("div");
-  fxR.className = "fx";
-  const invBtn = document.createElement("button");
-  invBtn.className = "fxbtn";
-  invBtn.textContent = "INV";
-  invBtn.title = "Инверсия";
-  const sepBtn = document.createElement("button");
-  sepBtn.className = "fxbtn";
-  sepBtn.textContent = "SEP";
-  sepBtn.title = "Сепия";
-  invBtn.classList.add("on");
-  fxR.append(invBtn, sepBtn);
-
-  const faders = document.createElement("div");
-  faders.className = "faders";
-  faders.append(fxL, volGroup, spdGroup, fxR);
-
-  const afxRow = document.createElement("div");
-  afxRow.className = "afx";
-  const echoBtn = document.createElement("button");
-  echoBtn.className = "afxbtn";
-  echoBtn.textContent = "ECHO";
-  echoBtn.title = "Эхо";
-  const revBtn = document.createElement("button");
-  revBtn.className = "afxbtn";
-  revBtn.textContent = "REV";
-  revBtn.title = "Реверберация";
-  const bassBtn = document.createElement("button");
-  bassBtn.className = "afxbtn";
-  bassBtn.textContent = "BASS";
-  bassBtn.title = "Бас-буст";
-  const distBtn = document.createElement("button");
-  distBtn.className = "afxbtn";
-  distBtn.textContent = "DIST";
-  distBtn.title = "Дисторшн";
-  afxRow.append(echoBtn, revBtn, bassBtn, distBtn);
-
-  const btns = document.createElement("div");
-  btns.className = "btns";
-
-  const playBtn = document.createElement("button");
-  playBtn.className = "play";
-  playBtn.textContent = "\u25B6";
-
-  const muteBtn = document.createElement("button");
-  muteBtn.className = "mute";
-  muteBtn.textContent = "M";
-
+  const playBtn = createEl("button", "play", "▶");
+  const muteBtn = createEl("button", "mute", "M");
+  const btns = createEl("div", "btns");
   btns.append(playBtn, muteBtn);
 
-  const tt = document.createElement("div");
-  tt.className = "tt";
-  tt.textContent = "—";
+  const tt = createEl("div", "tt", "—");
 
   strip.append(name, faders, afxRow, btns, tt);
   channelsEl.appendChild(strip);
@@ -156,39 +137,34 @@ function createChannel(wv, index) {
   const ch = {
     strip,
     wv,
-    volFader,
-    speedFader,
-    vLabel,
-    sLabel,
     playBtn,
-    muteBtn,
     muted: false,
     playing: false,
     ready: false,
     lastTitle: null,
-    titleEl: tt,
   };
 
   const sendSet = () => {
     if (!ch.ready) return;
     wv.send("set", {
-      volume: ch.volFader.value / 100,
-      speed: ch.speedFader.value / 100,
+      volume: vol.input.value / 100,
+      speed: spd.input.value / 100,
       muted: ch.muted,
     });
   };
 
-  volFader.addEventListener("input", () => {
-    vLabel.textContent = "VOL " + volFader.value + "%";
-    applyFill(volFader);
-    sendSet();
-  });
+  const sendToggle = ({ btn, msg, type }) => {
+    if (!ch.ready) return;
+    wv.send(msg, { type, value: btn.classList.contains("on") });
+  };
 
-  speedFader.addEventListener("input", () => {
-    sLabel.textContent = "SPD " + formatSpeed(speedFader.value / 100);
-    applyFill(speedFader);
-    sendSet();
-  });
+  for (const fader of [vol, spd]) {
+    fader.input.addEventListener("input", () => {
+      fader.label.textContent = fader.format(fader.input.value);
+      applyFill(fader.input);
+      sendSet();
+    });
+  }
 
   playBtn.addEventListener("click", () => {
     if (!ch.ready) return;
@@ -201,37 +177,19 @@ function createChannel(wv, index) {
     sendSet();
   });
 
-  const fxDefs = [
-    ["gray", bwBtn],
-    ["mirror", mirrorBtn],
-    ["invert", invBtn],
-    ["sepia", sepBtn],
-  ];
-  for (const [type, btn] of fxDefs) {
-    btn.addEventListener("click", () => {
-      btn.classList.toggle("on");
-      const on = btn.classList.contains("on");
-      if (ch.ready) wv.send("effect", { type, value: on });
+  for (const toggle of toggles) {
+    toggle.btn.addEventListener("click", () => {
+      toggle.btn.classList.toggle("on");
+      sendToggle(toggle);
     });
   }
 
-  const afxDefs = [
-    ["echo", echoBtn],
-    ["reverb", revBtn],
-    ["bass", bassBtn],
-    ["dist", distBtn],
-  ];
-  for (const [type, btn] of afxDefs) {
-    btn.addEventListener("click", () => {
-      btn.classList.toggle("on");
-      const on = btn.classList.contains("on");
-      if (ch.ready) wv.send("afx", { type, value: on });
-    });
-  }
-
+  // Срабатывает и после перезагрузки страницы: preload стартует с настройками
+  // по умолчанию, поэтому отправляем ему всё состояние канала заново.
   wv.addEventListener("dom-ready", () => {
     ch.ready = true;
     sendSet();
+    toggles.forEach(sendToggle);
   });
 
   wv.addEventListener("ipc-message", (e) => {
@@ -252,8 +210,6 @@ function createChannel(wv, index) {
     }
   });
 
-  applyFill(volFader);
-  applyFill(speedFader);
   channels.push(ch);
   return ch;
 }

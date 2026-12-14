@@ -19,9 +19,8 @@ function getTitle() {
 
 function apply(v) {
   if (!v) return;
-  ensureAudio(v);
   v.playbackRate = state.speed;
-  if (masterGain) {
+  if (ensureAudio(v)) {
     masterGain.gain.value = state.muted ? 0 : state.volume;
   } else {
     v.volume = state.volume;
@@ -103,17 +102,19 @@ function scheduleGlitch() {
 }
 
 let audioCtx = null;
-let mediaElement = null;
-let mediaSource = null;
+let inputBus = null;
 let masterGain = null;
-const wetGains = {};
+let activeSource = null;
+// createMediaElementSource можно вызвать для элемента только один раз
+const mediaSources = new WeakMap();
+const fxNodes = {};
+const routed = new Set();
 const audioFx = { echo: false, reverb: false, bass: false, dist: false };
 
-function makeImpulse(duration, decay) {
-  if (!audioCtx) return null;
-  const rate = audioCtx.sampleRate;
+function makeImpulse(ctx, duration, decay) {
+  const rate = ctx.sampleRate;
   const len = Math.floor(rate * duration);
-  const buf = audioCtx.createBuffer(2, len, rate);
+  const buf = ctx.createBuffer(2, len, rate);
   for (let c = 0; c < 2; c++) {
     const data = buf.getChannelData(c);
     for (let i = 0; i < len; i++) {
@@ -133,81 +134,86 @@ function makeDistortionCurve(amount) {
   return curve;
 }
 
+function buildAudioGraph() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const input = ctx.createGain();
+  const master = ctx.createGain();
+  master.gain.value = state.muted ? 0 : state.volume;
+  input.connect(master);
+  master.connect(ctx.destination);
+
+  const echoDelay = ctx.createDelay(2);
+  echoDelay.delayTime.value = 0.3;
+  const echoFb = ctx.createGain();
+  echoFb.gain.value = 0.4;
+  echoDelay.connect(echoFb);
+  echoFb.connect(echoDelay);
+
+  const convolver = ctx.createConvolver();
+  convolver.buffer = makeImpulse(ctx, 2.5, 3);
+
+  const bassF = ctx.createBiquadFilter();
+  bassF.type = "lowshelf";
+  bassF.frequency.value = 180;
+  bassF.gain.value = 18;
+
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = makeDistortionCurve(30);
+
+  fxNodes.echo = echoDelay;
+  fxNodes.reverb = convolver;
+  fxNodes.bass = bassF;
+  fxNodes.dist = shaper;
+
+  audioCtx = ctx;
+  inputBus = input;
+  masterGain = master;
+  for (const type in audioFx) routeFx(type);
+}
+
+// Эффект подключён к графу только пока включён — иначе он зря грузит процессор
+// (особенно свёртка реверберации, по одной на каждое окно).
+function routeFx(type) {
+  const node = fxNodes[type];
+  if (!node || audioFx[type] === routed.has(type)) return;
+  if (audioFx[type]) {
+    inputBus.connect(node);
+    node.connect(masterGain);
+    routed.add(type);
+  } else {
+    inputBus.disconnect(node);
+    node.disconnect(masterGain);
+    routed.delete(type);
+  }
+}
+
+// Заводит звук видео в аудиограф. false — управлять громкостью самого элемента.
 function ensureAudio(v) {
-  if (!v) return;
-  if (audioCtx && mediaElement === v) return;
-  mediaElement = v;
+  if (!v) return false;
   try {
-    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (mediaSource) {
-      try {
-        mediaSource.disconnect();
-      } catch (e) {}
+    if (!masterGain) buildAudioGraph();
+    let source = mediaSources.get(v);
+    if (!source) {
+      source = audioCtx.createMediaElementSource(v);
+      mediaSources.set(v, source);
     }
-    mediaSource = audioCtx.createMediaElementSource(v);
-    masterGain = audioCtx.createGain();
-    masterGain.gain.value = state.muted ? 0 : state.volume;
-    mediaSource.connect(masterGain);
-    masterGain.connect(audioCtx.destination);
-
-    const echoDelay = audioCtx.createDelay(2);
-    echoDelay.delayTime.value = 0.3;
-    const echoFb = audioCtx.createGain();
-    echoFb.gain.value = 0.4;
-    const echoWet = audioCtx.createGain();
-    echoWet.gain.value = 0;
-    mediaSource.connect(echoDelay);
-    echoDelay.connect(echoFb);
-    echoFb.connect(echoDelay);
-    echoDelay.connect(echoWet);
-    echoWet.connect(masterGain);
-    wetGains.echo = echoWet;
-
-    const convolver = audioCtx.createConvolver();
-    convolver.buffer = makeImpulse(2.5, 3);
-    const revWet = audioCtx.createGain();
-    revWet.gain.value = 0;
-    mediaSource.connect(convolver);
-    convolver.connect(revWet);
-    revWet.connect(masterGain);
-    wetGains.reverb = revWet;
-
-    const bassF = audioCtx.createBiquadFilter();
-    bassF.type = "lowshelf";
-    bassF.frequency.value = 180;
-    bassF.gain.value = 18;
-    const bassWet = audioCtx.createGain();
-    bassWet.gain.value = 0;
-    mediaSource.connect(bassF);
-    bassF.connect(bassWet);
-    bassWet.connect(masterGain);
-    wetGains.bass = bassWet;
-
-    const shaper = audioCtx.createWaveShaper();
-    shaper.curve = makeDistortionCurve(30);
-    const distWet = audioCtx.createGain();
-    distWet.gain.value = 0;
-    mediaSource.connect(shaper);
-    shaper.connect(distWet);
-    distWet.connect(masterGain);
-    wetGains.dist = distWet;
-
-    for (const k in audioFx) {
-      if (wetGains[k]) wetGains[k].gain.value = audioFx[k] ? 1 : 0;
+    if (source !== activeSource) {
+      if (activeSource) activeSource.disconnect();
+      source.connect(inputBus);
+      activeSource = source;
     }
     if (audioCtx.state === "suspended") audioCtx.resume();
+    return true;
   } catch (e) {
     console.error("[grid] audio graph failed", e);
-    mediaSource = null;
-    masterGain = null;
-    audioCtx = null;
-    mediaElement = null;
+    return false;
   }
 }
 
 function setAudioFx(type, on) {
+  if (!(type in audioFx)) return;
   audioFx[type] = !!on;
-  if (wetGains[type]) wetGains[type].gain.value = on ? 1 : 0;
+  routeFx(type);
 }
 
 function injectStyle() {
@@ -271,6 +277,7 @@ function enableSeek(v) {
   v.addEventListener(
     "click",
     (e) => {
+      if (!document.documentElement.classList.contains("grid-minimal")) return;
       e.stopImmediatePropagation();
       e.preventDefault();
       if (!v.duration || !isFinite(v.duration)) return;
@@ -294,6 +301,9 @@ function bind(v) {
     apply(v);
     applyEffects(v);
   });
+  for (const type of ["play", "playing", "pause", "ended", "emptied"]) {
+    v.addEventListener(type, sendState);
+  }
 }
 
 function sync() {
@@ -381,13 +391,13 @@ ipcRenderer.on("togglePlay", () => {
   }
 });
 
-setInterval(() => {
+function sendState() {
   const v = getVideo();
   ipcRenderer.sendToHost("state", {
-    volume: v ? v.volume : state.volume,
-    speed: v ? v.playbackRate : state.speed,
-    muted: v ? v.muted : state.muted,
     title: getTitle(),
-    playing: !!(v && !v.paused && !v.ended && v.currentTime > 0),
+    playing: !!(v && !v.paused && !v.ended),
   });
-}, 2000);
+}
+
+// по таймеру — ради названия: оно меняется без событий видео
+setInterval(sendState, 2000);

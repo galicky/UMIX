@@ -1,7 +1,7 @@
 {
   "name": "youtube-mixer",
   "version": "1.0.0",
-  "description": "5 встроенных окон YouTube + микшер в кастомной сетке (Electron / Chromium)",
+  "description": "Сетка из 1–9 окон YouTube с общим микшером (Electron / Chromium)",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

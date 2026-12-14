@@ -69,15 +69,8 @@ webview {
   background: linear-gradient(rgba(5, 217, 232, 0.06) 1px, transparent 1px),
     linear-gradient(90deg, rgba(5, 217, 232, 0.06) 1px, transparent 1px);
   background-size: 28px 28px;
-  animation: gridmove 14s linear infinite;
   pointer-events: none;
   z-index: 0;
-}
-
-@keyframes gridmove {
-  to {
-    background-position: 28px 28px;
-  }
 }
 
 header {
@@ -299,7 +292,6 @@ h1 {
   border-color: #a855f7;
   color: #fff;
   box-shadow: 0 0 16px rgba(168, 85, 247, 0.8);
-  animation: pulse 1.2s infinite;
 }
 
 .afx {
@@ -334,7 +326,6 @@ h1 {
   border-color: #ff9500;
   color: #fff;
   box-shadow: 0 0 14px rgba(255, 149, 0, 0.8);
-  animation: pulse 1.2s infinite;
 }
 
 .btns {
@@ -371,17 +362,6 @@ h1 {
   color: var(--magenta);
   text-shadow: 0 0 6px var(--magenta);
   box-shadow: 0 0 14px var(--magenta);
-  animation: pulse 1.2s infinite;
-}
-
-@keyframes pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 8px var(--magenta);
-  }
-  50% {
-    box-shadow: 0 0 22px var(--magenta);
-  }
 }
 
 .tt {

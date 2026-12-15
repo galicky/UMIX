@@ -9,6 +9,10 @@ It is built with [Electron](https://www.electronjs.org/): every player is an
 embedded Chromium `<webview>` with a small injected script that strips the YouTube
 interface down to the bare video.
 
+![UMIX with six players and the mixing console](docs/screenshot-1.jpg)
+
+![UMIX with three players](docs/screenshot-2.jpg)
+
 ## Features
 
 - 1 to 9 YouTube windows (6 by default), up to three per row. The `−` and `+`
@@ -139,5 +143,6 @@ git push origin v1.0.0
 - `mixer.html` / `mixer.css` / `mixer.js` — the mixer UI (grid and console)
 - `player-preload.js` — injected into every YouTube window (minimal player, video
   and audio effects)
+- `docs/` — screenshots used in this README
 - `scripts/adhoc-sign.js` — build hook that ad-hoc signs the macOS app
 - `.github/workflows/release.yml` — builds and publishes releases

@@ -146,3 +146,10 @@ git push origin v1.0.0
 - `docs/` — screenshots used in this README
 - `scripts/adhoc-sign.js` — build hook that ad-hoc signs the macOS app
 - `.github/workflows/release.yml` — builds and publishes releases
+
+## Credits
+
+Built with [DeepSeek](https://www.deepseek.com/) V4 Pro (`deepseek-v4-pro`) using
+[opencode](https://opencode.ai/). Code review, bug fixes, the release workflow and
+this README by [Claude](https://claude.ai/) Sonnet 5.5 (`claude-sonnet-5-5`) from
+Anthropic.

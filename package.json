@@ -18,15 +18,30 @@
       "mixer.js",
       "player-preload.js"
     ],
+    "afterPack": "scripts/adhoc-sign.js",
     "directories": {
       "output": "dist"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.music"
     },
     "win": {
-      "target": ["portable", "nsis"]
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "dmg": {
+      "artifactName": "UMIX-${version}-mac-${arch}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "UMIX-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "UMIX-Portable-${version}-${arch}.${ext}"
     }
   },
   "devDependencies": {

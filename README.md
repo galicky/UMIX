@@ -1,4 +1,4 @@
-# UMIX
+# UMIX (YouTube mixer)
 
 UMIX is a desktop app for macOS and Windows that puts a grid of YouTube players
 and a shared mixing console in one window. Each player gets its own volume, speed,
